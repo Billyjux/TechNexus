@@ -19,7 +19,7 @@ robotics. Ranking, categorisation, learning guides and project generation are al
 6. [API reference](#6-api-reference)
 7. [Running locally](#7-running-locally)
 7b. [Switching from memory mode to Supabase](#7b-switching-from-memory-mode-to-supabase)
-8. [Deploying to Vercel](#8-deploying-to-vercel)
+8. [Deploying](#8-deploying)
 9. [Adding a news source](#9-adding-a-news-source)
 9b. [X intelligence](#9b-x-formerly-twitter-intelligence)
 10. [Changing the AI provider](#10-changing-the-ai-provider)
@@ -39,6 +39,13 @@ OPEN TECH//NEXUS → SEE WHAT HAPPENED → READ AN ARTICLE → ASK THE AI
      → LEARN THE ENGINEERING CONCEPTS → TURN IT INTO A PROJECT
 ```
 
+Underneath that, a second loop feeds itself — what you read, follow, search and explore is what
+the feed ranks next:
+
+```
+INGEST → CLASSIFY → INTELLIGENCE → DISCOVERY → INTERACTION → AFFINITY → FOR YOU
+```
+
 | Page | What it gives you |
 |---|---|
 | **Dashboard** | System status, TOP HEADLINES, FOR YOU feed, technology signals, category volume, interest profile, latest research |
@@ -49,6 +56,10 @@ OPEN TECH//NEXUS → SEE WHAT HAPPENED → READ AN ARTICLE → ASK THE AI
 | **Saved** | Folder-organised archive (ROBOTS, EMBEDDED, AI, PROJECT IDEAS, LEARNING, RESEARCH + your own) |
 | **Research** | arXiv papers with four AI explanation modes (summary / mathematics / beginner / engineering) |
 | **Projects** | Articles converted into buildable projects with components, skills and ordered steps |
+| **Intelligence** | Trending technologies by share of voice, emerging tags, organisation activity, technology relationships — every claim linked to the articles behind it |
+| **Technology / Organization** | A page per tag: activity, first/last seen, share of voice, related technologies and organisations, related events, top articles |
+| **Events** | Cross-source story clusters with a timeline, participants, importance breakdown and per-event clustering evidence |
+| **Search** | Typed search across articles, technologies, organisations, events and papers, with entity results leading |
 | **Tech Map** | Interactive knowledge graph from ARTIFICIAL INTELLIGENCE down to STM32, with live articles attached to each node |
 | **Briefing** | Daily brief (top 5, why it matters, what to learn) and the weekly intelligence report |
 | **Settings** | Interest profile, notification categories, and a full read-only system readout |
@@ -259,9 +270,10 @@ and return `{ error }` with a safe message on failure. AI routes are rate limite
 |---|---|---|---|
 | `POST` | `/api/ingest` | `?source=id,id` optional | Full `IngestReport` |
 | `GET` | `/api/ingest` | Bearer `INGEST_SECRET` | Same (for cron providers that only issue GET) |
-| `GET` | `/api/search` | `?q=&limit=` | Trimmed article hits |
+| `GET` | `/api/search` | `?q=&limit=` | Trimmed article hits + entity suggestions for autocomplete |
 | `POST` | `/api/saved` | `{article_id, saved, folder}` | `{saved}` |
-| `POST` | `/api/events` | `{article_id, event}` | `{recorded}` |
+| `POST` | `/api/events` | `{article_id \| topic \| paper_id \| query, event}` | `{recorded, category}` — the category is always resolved server-side |
+| `POST` | `/api/stance` | `{kind, topic, stance}` | `{applied, topic, stance}` — FOLLOW / NOT INTERESTED / clear |
 | `POST` | `/api/preferences` | Partial preferences | `{preferences}` |
 | `POST` | `/api/sources` | `{source_id, enabled}` | `{source_id, enabled}` |
 | `PATCH`/`DELETE` | `/api/projects` | `{project_id, …}` | `{project}` / `{deleted}` |
@@ -436,7 +448,36 @@ stores implement the same interface, so no feature behaves differently — only 
 
 ---
 
-## 8. Deploying to Vercel
+## 8. Deploying
+
+### Self-hosting with Docker (recommended)
+
+No cron-frequency limits, and the whole stack is two containers.
+
+```bash
+cp .env.example .env.local   # fill in Supabase values + INGEST_SECRET
+docker compose --env-file .env.local up -d --build
+```
+
+The app is published on `APP_PORT` (default 3000) and an `ingest-cron` sidecar calls
+`/api/ingest` on `INGEST_SCHEDULE` (default `0 */3 * * *`). The image is ~306 MB: Next's
+standalone output, running as a non-root user, with no source or dev dependencies inside.
+
+Two details that matter:
+
+- **`NEXT_PUBLIC_*` are inlined during `next build`, not read at runtime.** They are passed as
+  build arguments in `docker-compose.yml`. Supply them only as runtime environment and the image
+  builds, starts, and silently falls back to the in-process store with no database.
+- **The service-role key never enters an image layer.** It is injected at run time only.
+
+The cron sidecar writes its bearer token to a private file and reads it at execution time, so the
+token appears in neither the crontab nor `docker compose logs`.
+
+```bash
+docker compose logs -f ingest-cron   # each scheduled sync
+```
+
+### Vercel
 
 1. Push the repo to GitHub and import it at [vercel.com/new](https://vercel.com/new). Framework
    detection picks up Next.js with no extra configuration.
@@ -635,62 +676,38 @@ changes — every call site depends only on the interface.
 
 ## 13. Verification
 
-Verified on this build:
+**768 automated checks across 15 suites.** Every live suite recomputes the figures it is checking
+from ordinary `select`s and compares, rather than trusting the code path under test — a green call
+that only proves the call returned is worth nothing.
 
-- `npm run build` — succeeds; 37 routes compiled.
-- `npm run typecheck` — clean. (Runs with `--incremental false`: the cached build info silently
-  served stale results twice during development, hiding real type errors.)
-- `npm run lint` — clean (0 errors, 0 warnings).
-- `npm run test:schema` — **65/65** against real Postgres 18 (PGlite, in-process): schema and all
-  three migrations apply cleanly and are idempotent under re-application; the sign-up trigger
-  provisions a profile and a 17-category interest profile; RLS isolates every user-scoped table
-  from a second user and from anonymous callers; anon and authenticated cannot write corpus
-  tables; grants reach every table; `search_articles()` and `bump_source_stats()` behave; the
-  generated `search_vector` populates; a duplicate `url_hash` is rejected; deleting an event nulls
-  `article.event_id` rather than cascading.
-- `npm run test:auth` — **74/74** against the REAL hosted Supabase project. Creates two
-  throwaway users, exercises them, and deletes them again (cleanup runs even on failure).
-  Covers: the signup trigger provisioning a profile and a 17-category interest profile;
-  valid sign-in issuing a JWT pair; wrong password and unknown email both returning the same
-  "Invalid login credentials" so the response cannot be used to enumerate addresses; RLS
-  isolation with genuine GoTrue-issued JWTs in both directions (A cannot read, insert as,
-  update or delete B's rows, and vice versa); anonymous access to the six public corpus tables
-  and denial on all seven private ones; refresh-token rotation producing a working token;
-  forged JWTs rejected by PostgREST; the refresh token becoming invalid after sign-out; every
-  protected route 307-redirecting over HTTP; and all six user-facing API routes returning 401
-  with no credential in the body.
-- `npm run test:affinity` — **26/26** on the personalization engine, with `now` injected so
-  decay is asserted exactly rather than approximately: an interaction one half-life old is worth
-  0.500 of a fresh one; recent interest beats a larger but stale pile; interactions outside the
-  180-day window are ignored; deliberate actions outrank incidental ones; category affinity is
-  computed with no articles at all (so purging a source cannot erase it); and a topic that is
-  both a category and a technology tag is stored under both — the collision that made the first
-  cut of the schema fail.
-- `npm run test:store` — **20/20** on the DataStore contract: ingestion idempotency (dedupe keys
-  on `url_hash`, not id), event assignment and the clearing of articles dropped by a re-cluster,
-  scope of that clear, orphan-event pruning, AI summary survival across reclusters, and
-  replace-not-merge semantics for the signals snapshot.
-- `npm run test:x` — **47/47** against a mock X API: auth header, `since_id` cursor, expansions,
-  metric parsing, t.co stripping, media, 429 → local cooldown without spending a request,
-  normalization into an Article, cross-source clustering, verification states.
-- `npm run test:ingest` — 32/37 enabled feeds online, 470 articles + 40 papers. Second pass adds 0
-  (dedupe confirmed). All 17 categories populated, 0 untagged, 0 undated.
-- **Event clustering** — 5 events from live feeds, e.g. a 5-item CONFIRMED cluster spanning
-  Adafruit and Raspberry Pi (first-party) plus Electronics Weekly and CNX (news) on one story.
-- **Signals** — 12 topics materialized with `computed_at` set, momentum differentiated across
-  `×26.0` … `↑125%` rather than collapsing to a single clamped figure, ranked volume-first.
-- **Topics projection** — 23 nodes upserted, 0 orphaned parents (so the self-referencing FK holds
-  on Supabase).
-- **Images** — lead image on the article page, thumbnails in feed rows; lazy-loaded,
-  `no-referrer`, 0 broken, hidden below `sm`, and confirmed to self-remove on a simulated load
-  failure.
-- **X without credentials** — `/x` and the dashboard widget report `NOT CONFIGURED`; adding an
-  account returns 503 naming the missing variable; ingestion continues; all pages 200.
-- **Responsive** — no horizontal overflow at 375 px, 1280 px or 1512 px. Sidebar hides and bottom
-  nav appears below `lg`; the article AI panel docks beside the article at `xl` and stacks below on
-  mobile.
+| Suite | Checks | What it proves |
+|---|---|---|
+| `test:affinity` | 86 | ranking factors, structured reasons, diversity, monoculture regression |
+| `test:signals` | 28 | share of voice, including the cases where raw momentum reports the wrong direction |
+| `test:search` | 64 | entity resolution, tag routing, event matching, autocomplete |
+| `test:loop` | 40 | canonical links across a repo-wide sweep, batch reads, interaction wiring |
+| `test:events` | 73 | clustering, participants, timeline, importance breakdown, change detection |
+| `test:store` | 58 | the DataStore contract both implementations must honour |
+| `test:schema` | 122 | schema + 8 migrations on real Postgres (PGlite), idempotent, RLS enforced |
+| `test:x` | 47 | the X provider against a mock X API |
+| `test:stance` | 18 | stance surviving the affinity prune, on the live project |
+| `test:intelligence` | 33 | technology RPCs vs independent recomputation |
+| `test:events-live` | 22 | event intelligence vs independent recomputation |
+| `test:search-live` | 30 | paper full-text and entity profiles vs independent recomputation |
+| `test:loop-live` | 27 | discovery → interaction → affinity, against an isolated throwaway user |
+| `test:security` | 41 | RLS posture, hostile input, anon privacy, read-only RPC guarantees |
+| `test:auth` | 79 | auth and RLS with genuine GoTrue JWTs (19 checks need a running dev server) |
 
-Reproduce with `npm run verify:feeds`, `npm run test:x`, `npm run test:ingest`, `npm run build`.
+`npm run lint`, `npm run typecheck` and `npm run build` are clean. Data integrity on the live
+corpus passes 14/14 checks: no orphan tag rows, no duplicate URL hashes, no articles pointing at
+missing events, no event whose `member_count` disagrees with its actual members, no impossible
+timestamps.
+
+Security was proven rather than assumed: anonymous callers read **0 rows** from all six
+user-owned tables and cannot write any corpus table; the seven intelligence and search functions
+are `STABLE` and security-invoker, and the corpus is byte-identical before and after calling every
+one; the single volatile RPC is anon-executable but demonstrably cannot mutate anything, because
+RLS — not the grant — is the boundary.
 
 ---
 
@@ -721,6 +738,23 @@ Reproduce with `npm run verify:feeds`, `npm run test:x`, `npm run test:ingest`, 
    comparisons or limitations. It is labelled HEURISTIC everywhere.
 9. **`generateStaticParams` on `/topics/[slug]`** pre-declares the 17 categories, but the route is
    dynamic because article data is per-request.
+10. **Momentum currently fires broadly.** On a corpus where most articles arrived in one backfill,
+    57% of ranked articles carry a momentum contribution. The share-of-voice metric it is derived
+    from is correct — it was added precisely because raw counts got the *direction* wrong on
+    several topics — but it discriminates poorly until real longitudinal history accumulates. The
+    formula was deliberately left alone rather than tuned against a corpus shape that will change.
+11. **Events are sparse.** 6 events over 14 articles (2.2% of the corpus), all from a single
+    ingestion generation, so change detection honestly reports that no development can be
+    established rather than inventing one. Clustering is lexical and link-based, never semantic.
+    Event ids derive from the earliest member's `url_hash`, so purging that article changes the
+    event's identity.
+12. **No fuzzy or prefix search.** `nvid` finds nothing; matching is stemmed full-text plus exact
+    entity resolution. Adding `pg_trgm` is the fix, and is a deliberate future decision rather than
+    an oversight.
+13. **The only negative signal is an explicit MUTE.** Unsaving records nothing, so affinity is
+    monotonically positive apart from time decay.
+14. **Ingest concurrency is guarded in-process.** Two instances could overlap a run. Idempotency
+    means the result is still correct, just wasteful.
 10. **X read volume is capped by your access tier, not by this app.** The monthly post-read
     allowance is the real constraint — the Free tier's is small enough that a watchlist of a dozen
     accounts will exhaust it quickly. The cooldown, `since_id` cursor and account rotation are
