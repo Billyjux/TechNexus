@@ -1,0 +1,23 @@
+# Anything not needed to build the app. Keeping this tight matters twice over:
+# it speeds the build, and it stops local secrets being copied into an image
+# layer where they would persist even if a later stage deleted them.
+
+node_modules
+.next
+.git
+.github
+
+# Never let a real environment file into the build context. The image gets its
+# public values through build arguments and its secrets at runtime.
+.env
+.env.*
+!.env.example
+
+.claude
+*.log
+*.tsbuildinfo
+next-env.d.ts
+README.md
+HANDOFF.md
+AGENTS.md
+CLAUDE.md

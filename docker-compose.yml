@@ -1,0 +1,72 @@
+# =============================================================================
+# TECH//NEXUS — self-hosted stack
+#
+#   cp .env.example .env      # fill in your Supabase values + INGEST_SECRET
+#   docker compose up -d --build
+#
+# Two services: the app, and a cron sidecar that calls the ingestion endpoint
+# on a schedule. The sidecar exists because the corpus only grows when
+# ingestion runs — momentum, event change detection and "what's new" are all
+# starved without accumulated history.
+#
+# Unlike Vercel Hobby, nothing here caps the schedule frequency.
+# =============================================================================
+
+services:
+  app:
+    build:
+      context: .
+      # NEXT_PUBLIC_* must reach the BUILD, not just the runtime — Next inlines
+      # them into the browser bundle. Compose reads these from .env.
+      args:
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY}
+    image: technexus:latest
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    environment:
+      # Server-side only. The service-role key bypasses RLS and is never part
+      # of the image — it is injected here, at run time.
+      NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY}
+      INGEST_SECRET: ${INGEST_SECRET}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-}
+      AI_BASE_URL: ${AI_BASE_URL:-}
+      # Intentionally unset unless you supply one — the X integration stays
+      # dormant and reports NOT CONFIGURED rather than failing.
+      X_BEARER_TOKEN: ${X_BEARER_TOKEN:-}
+
+  # ---------------------------------------------------------------------------
+  # Scheduled ingestion.
+  #
+  # A plain BusyBox crond calling the same endpoint the SYNC button calls,
+  # authenticated with INGEST_SECRET as a bearer token — the path the route was
+  # written for. It reaches the app over the compose network, so the ingestion
+  # endpoint never has to be exposed publicly for the schedule to work.
+  # ---------------------------------------------------------------------------
+  ingest-cron:
+    image: alpine:3.20
+    restart: unless-stopped
+    depends_on:
+      - app
+    environment:
+      INGEST_SECRET: ${INGEST_SECRET}
+      INGEST_SCHEDULE: ${INGEST_SCHEDULE:-0 */3 * * *}
+    # The secret is written to a private file and read by the job at run time,
+    # rather than being interpolated into the crontab line. Two reasons: the
+    # crontab is world-readable inside the container, and anything echoed while
+    # installing it would land in `docker compose logs` in plaintext.
+    #
+    # `$$` escapes compose interpolation so the shell expands these inside the
+    # container. Job output goes to PID 1, so `docker compose logs ingest-cron`
+    # shows each run — without ever showing the token.
+    command: >
+      sh -c "apk add --no-cache curl >/dev/null 2>&1 &&
+             printf '%s' \"$$INGEST_SECRET\" > /run/ingest_secret &&
+             chmod 600 /run/ingest_secret &&
+             printf '%s %s\n' \"$$INGEST_SCHEDULE\" 'sh -c \"curl -fsS -m 300 -X POST http://app:3000/api/ingest -H \\\"Authorization: Bearer $$(cat /run/ingest_secret)\\\"\" >/proc/1/fd/1 2>&1 || echo ingest-failed >/proc/1/fd/1' > /etc/crontabs/root &&
+             echo \"ingest cron installed on schedule: $$INGEST_SCHEDULE\" &&
+             crond -f -l 8"
