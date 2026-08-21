@@ -1,0 +1,625 @@
+@import "tailwindcss";
+
+/* ==========================================================================
+   TECH//NEXUS DESIGN SYSTEM
+   Bloomberg-terminal density, cyberpunk engineering surface.
+
+   Rules this system enforces:
+   - Near-black ground, 1px hairlines, sharp corners. No soft cards.
+   - Monospace for every label, number and piece of metadata.
+   - Glow is reserved for live/interactive state. Static text never glows.
+   - Motion is functional (scan, pulse, sweep) and always subtle.
+   ========================================================================== */
+
+@theme {
+  /* -- ground ------------------------------------------------------------ */
+  --color-void: #04070a;
+  --color-abyss: #070b10;
+  --color-panel: #0a1017;
+  --color-panel-hi: #0e151d;
+  --color-raised: #121b25;
+
+  /* -- structure --------------------------------------------------------- */
+  --color-line: #1a2836;
+  --color-line-hi: #24384a;
+  --color-grid: #0d151d;
+
+  /* -- type -------------------------------------------------------------- */
+  --color-text: #d5e2ee;
+  --color-text-dim: #7d93a8;
+  --color-text-mute: #4a5f73;
+
+  /* -- accents ----------------------------------------------------------- */
+  --color-cyan: #00e5ff;
+  --color-electric: #3d8bff;
+  --color-neon: #00ff9c;
+  --color-magenta: #ff2bd6;
+  --color-amber: #ffb020;
+  --color-violet: #a678ff;
+  --color-teal: #14d6c4;
+  --color-danger: #ff4d5e;
+
+  /* -- fonts (bound to next/font in layout.tsx) -------------------------- */
+  --font-mono: var(--font-jetbrains), ui-monospace, "SF Mono", Menlo, monospace;
+  --font-display: var(--font-grotesk), "Segoe UI", system-ui, sans-serif;
+
+  /* -- motion ------------------------------------------------------------ */
+  --animate-pulse-dot: pulse-dot 2s ease-in-out infinite;
+  --animate-scan: scan 8s linear infinite;
+  --animate-sweep: sweep 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  --animate-blink: blink 1.1s step-end infinite;
+  --animate-flicker: flicker 4s ease-in-out infinite;
+}
+
+:root {
+  color-scheme: dark;
+
+  /* Category accent hues, referenced by name from src/lib/categories.ts.
+     Keeping them here means every category stays inside the palette. */
+  --acc-cyan: #00e5ff;
+  --acc-blue: #3d8bff;
+  --acc-green: #00ff9c;
+  --acc-magenta: #ff2bd6;
+  --acc-amber: #ffb020;
+  --acc-violet: #a678ff;
+  --acc-teal: #14d6c4;
+
+  /* Default accent — components override this locally via inline style. */
+  --accent: var(--acc-cyan);
+}
+
+/* ==========================================================================
+   BASE
+   ========================================================================== */
+
+* {
+  border-color: var(--color-line);
+  min-width: 0;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  scrollbar-gutter: stable;
+}
+
+body {
+  background-color: var(--color-void);
+  color: var(--color-text);
+  font-family: var(--font-display);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow-x: hidden;
+}
+
+/* Engineering graph paper. Fixed so it reads as a surface, not page content. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, var(--color-grid) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--color-grid) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse 120% 80% at 50% 0%, #000 35%, transparent 78%);
+  opacity: 0.55;
+}
+
+/* CRT scanlines — deliberately near-invisible, felt more than seen. */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0 2px,
+    rgba(0, 0, 0, 0.28) 2px 3px
+  );
+  opacity: 0.34;
+  mix-blend-mode: multiply;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+::selection {
+  background: color-mix(in srgb, var(--color-cyan) 30%, transparent);
+  color: #fff;
+}
+
+/* Thin, squared-off scrollbars to match the panel language. */
+::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+::-webkit-scrollbar-track {
+  background: var(--color-abyss);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--color-line-hi);
+  border: 2px solid var(--color-abyss);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--color-cyan) 55%, var(--color-line-hi));
+}
+
+:focus-visible {
+  outline: 1px solid var(--color-cyan);
+  outline-offset: 2px;
+}
+
+/* ==========================================================================
+   TYPOGRAPHY PRIMITIVES
+   ========================================================================== */
+
+.tn-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.2;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--color-text-mute);
+  font-weight: 500;
+}
+
+.tn-meta {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  color: var(--color-text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.tn-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+.tn-title {
+  font-family: var(--font-display);
+  font-weight: 500;
+  letter-spacing: -0.011em;
+  line-height: 1.28;
+  color: var(--color-text);
+  text-wrap: balance;
+}
+
+/* Wordmark: the // is always dimmed so the two halves read as one mark. */
+.tn-wordmark {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+.tn-wordmark .sep {
+  color: var(--color-cyan);
+  opacity: 0.55;
+}
+
+/* ==========================================================================
+   PANELS
+   ========================================================================== */
+
+.tn-panel {
+  position: relative;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--color-panel) 92%, transparent), var(--color-abyss));
+  border: 1px solid var(--color-line);
+  border-radius: 2px;
+}
+
+/* Corner brackets — the technical-instrument tell. Top-left + bottom-right
+   only, so the frame reads as an alignment mark rather than a border. */
+.tn-panel::before,
+.tn-panel::after {
+  content: "";
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  pointer-events: none;
+  opacity: 0.7;
+}
+.tn-panel::before {
+  top: -1px;
+  left: -1px;
+  border-top: 1px solid var(--accent);
+  border-left: 1px solid var(--accent);
+}
+.tn-panel::after {
+  bottom: -1px;
+  right: -1px;
+  border-bottom: 1px solid var(--accent);
+  border-right: 1px solid var(--accent);
+}
+
+/* Docks a panel while its sibling column scrolls (article AI panel, map tree).
+   Declared here rather than with Tailwind's `xl:sticky` because `.tn-panel`
+   sets position:relative at equal specificity and later in the cascade. */
+@media (min-width: 1280px) {
+  .tn-dock {
+    position: sticky;
+    top: 58px;
+  }
+}
+
+.tn-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--color-line);
+  background: color-mix(in srgb, var(--color-panel-hi) 70%, transparent);
+}
+
+/* Flat variant for nested regions that must not compete with the parent. */
+.tn-inset {
+  background: color-mix(in srgb, var(--color-void) 60%, transparent);
+  border: 1px solid var(--color-line);
+  border-radius: 2px;
+}
+
+/* ==========================================================================
+   INTERACTIVE
+   ========================================================================== */
+
+.tn-row {
+  position: relative;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease;
+}
+.tn-row::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--accent);
+  transform: scaleY(0);
+  transform-origin: center;
+  transition: transform 140ms ease;
+}
+.tn-row:hover {
+  background: color-mix(in srgb, var(--color-raised) 55%, transparent);
+}
+.tn-row:hover::before {
+  transform: scaleY(1);
+}
+
+.tn-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 5px 10px;
+  border: 1px solid var(--color-line-hi);
+  border-radius: 2px;
+  color: var(--color-text-dim);
+  background: transparent;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    color 120ms ease,
+    border-color 120ms ease,
+    background-color 120ms ease,
+    box-shadow 120ms ease;
+}
+.tn-btn:hover:not(:disabled) {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+.tn-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.tn-btn[data-active="true"] {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 70%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: 0 0 12px -4px var(--accent);
+}
+
+/* Primary action: the one place a persistent glow is justified. */
+.tn-btn-primary {
+  color: var(--color-void);
+  background: var(--accent);
+  border-color: var(--accent);
+  font-weight: 600;
+  box-shadow: 0 0 18px -6px var(--accent);
+}
+.tn-btn-primary:hover:not(:disabled) {
+  color: var(--color-void);
+  background: color-mix(in srgb, var(--accent) 85%, #fff);
+  box-shadow: 0 0 22px -4px var(--accent);
+}
+
+.tn-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 2px 6px;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  color: color-mix(in srgb, var(--accent) 88%, #fff);
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  border-radius: 1px;
+  white-space: nowrap;
+}
+
+.tn-input {
+  width: 100%;
+  background: var(--color-void);
+  border: 1px solid var(--color-line);
+  border-radius: 2px;
+  padding: 8px 10px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--color-text);
+  transition: border-color 120ms ease;
+}
+.tn-input::placeholder {
+  color: var(--color-text-mute);
+}
+.tn-input:focus {
+  outline: none;
+  border-color: color-mix(in srgb, var(--color-cyan) 65%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-cyan) 22%, transparent);
+}
+
+/* ==========================================================================
+   STATUS + DATA DISPLAY
+   ========================================================================== */
+
+.tn-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 6px var(--accent);
+  flex-shrink: 0;
+}
+.tn-dot[data-live="true"] {
+  animation: var(--animate-pulse-dot);
+}
+
+/* Segmented meter used for interest profiles and signal strength. */
+.tn-meter {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+}
+.tn-meter-seg {
+  flex: 1;
+  background: var(--color-line);
+  transition: background-color 200ms ease;
+}
+.tn-meter-seg[data-on="true"] {
+  background: var(--accent);
+  box-shadow: 0 0 5px -1px var(--accent);
+}
+
+/* Horizontal signal bar with a leading edge marker. */
+.tn-bar {
+  position: relative;
+  height: 3px;
+  background: var(--color-line);
+  overflow: hidden;
+}
+.tn-bar-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--accent);
+  box-shadow: 0 0 8px -2px var(--accent);
+}
+
+/* Sweeping loader for in-flight data. */
+.tn-loading {
+  position: relative;
+  overflow: hidden;
+  background: var(--color-line);
+}
+.tn-loading::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--color-cyan) 45%, transparent),
+    transparent
+  );
+  animation: var(--animate-sweep);
+}
+
+/* Scanning line for panels that are actively syncing. */
+.tn-scanning::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--color-cyan), transparent);
+  animation: var(--animate-scan);
+  pointer-events: none;
+  opacity: 0.6;
+}
+
+.tn-caret::after {
+  content: "▌";
+  color: var(--color-cyan);
+  animation: var(--animate-blink);
+  margin-left: 1px;
+}
+
+/* Diagonal hatch marking demo/sample records. */
+.tn-hatch {
+  background-image: repeating-linear-gradient(
+    45deg,
+    transparent 0 4px,
+    color-mix(in srgb, var(--color-amber) 14%, transparent) 4px 5px
+  );
+}
+
+/* ==========================================================================
+   PROSE (AI answers, learning guides)
+   ========================================================================== */
+
+.tn-prose {
+  font-size: 13px;
+  line-height: 1.62;
+  color: var(--color-text);
+}
+.tn-prose p {
+  margin-bottom: 0.75em;
+}
+.tn-prose p:last-child {
+  margin-bottom: 0;
+}
+.tn-prose strong {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--color-cyan);
+  font-weight: 600;
+  display: inline-block;
+  margin-top: 0.35em;
+}
+.tn-prose ul,
+.tn-prose ol {
+  margin: 0.35em 0 0.8em;
+  padding-left: 1.1em;
+}
+.tn-prose li {
+  margin-bottom: 0.28em;
+  list-style: none;
+  position: relative;
+}
+.tn-prose li::before {
+  content: "▸";
+  position: absolute;
+  left: -1em;
+  color: var(--color-text-mute);
+}
+.tn-prose code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  background: var(--color-raised);
+  border: 1px solid var(--color-line);
+  padding: 0 4px;
+  border-radius: 2px;
+  color: var(--color-neon);
+}
+.tn-prose a {
+  color: var(--color-cyan);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* ==========================================================================
+   KEYFRAMES
+   ========================================================================== */
+
+@keyframes pulse-dot {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.82);
+  }
+}
+
+@keyframes scan {
+  0% {
+    top: 0;
+    opacity: 0;
+  }
+  8% {
+    opacity: 0.6;
+  }
+  92% {
+    opacity: 0.6;
+  }
+  100% {
+    top: 100%;
+    opacity: 0;
+  }
+}
+
+@keyframes sweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes blink {
+  0%,
+  50% {
+    opacity: 1;
+  }
+  51%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes flicker {
+  0%,
+  96%,
+  100% {
+    opacity: 1;
+  }
+  97% {
+    opacity: 0.7;
+  }
+  98% {
+    opacity: 1;
+  }
+  99% {
+    opacity: 0.85;
+  }
+}
+
+@keyframes tn-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.tn-enter {
+  animation: tn-fade-up 260ms ease-out both;
+}
